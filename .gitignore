@@ -1,0 +1,6 @@
+# ローカル開発用ツール設定（デプロイ不要）
+.claude/
+
+# OS / エディタ
+.DS_Store
+Thumbs.db

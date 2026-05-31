@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>INTVJ — Interactive VJ</title>
+<style>
+  :root{
+    --neon:#00ffd5;
+    --neon2:#ff2ed1;
+    --bg:#05060a;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;
+    font-family:"Segoe UI",system-ui,sans-serif;color:#eaeaf0;
+    user-select:none;-webkit-user-select:none;}
+  #stage{position:fixed;inset:0;}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}
+
+  /* ---- スタート画面 ---- */
+  #intro{position:fixed;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:28px;z-index:30;
+    background:radial-gradient(circle at 50% 40%, #15163a 0%, #05060a 70%);
+    text-align:center;padding:24px;}
+  #intro h1{margin:0;font-size:clamp(36px,9vw,84px);letter-spacing:.18em;
+    font-weight:800;
+    background:linear-gradient(90deg,var(--neon),var(--neon2));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    text-shadow:0 0 40px rgba(0,255,213,.25);}
+  #intro p{margin:0;opacity:.7;max-width:540px;line-height:1.7;font-size:15px;}
+  #startBtn{cursor:pointer;border:none;padding:18px 46px;border-radius:999px;
+    font-size:19px;font-weight:700;letter-spacing:.05em;color:#05060a;
+    background:linear-gradient(90deg,var(--neon),var(--neon2));
+    box-shadow:0 0 30px rgba(0,255,213,.5);transition:transform .15s;}
+  #startBtn:hover{transform:scale(1.06);}
+  #introErr{color:#ff7b7b;font-size:14px;min-height:18px;}
+
+  /* ---- コントロールパネル ---- */
+  #ui{position:fixed;left:0;right:0;bottom:0;z-index:20;
+    padding:14px 16px 18px;
+    background:linear-gradient(to top, rgba(5,6,10,.86), rgba(5,6,10,0));
+    transition:transform .35s ease, opacity .35s;}
+  #ui.hidden{transform:translateY(120%);opacity:0;pointer-events:none;}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;
+    max-width:1180px;margin:0 auto;}
+  .row + .row{margin-top:12px;}
+  .fx{cursor:pointer;border:1px solid rgba(255,255,255,.18);
+    background:rgba(255,255,255,.05);color:#cfd0e0;
+    padding:9px 13px;border-radius:11px;font-size:13px;font-weight:600;
+    display:flex;flex-direction:column;align-items:center;gap:2px;min-width:74px;
+    transition:.15s;}
+  .fx b{font-size:15px;color:#fff;}
+  .fx:hover{border-color:var(--neon);}
+  .fx.active{background:linear-gradient(135deg,rgba(0,255,213,.25),rgba(255,46,209,.25));
+    border-color:var(--neon);box-shadow:0 0 18px rgba(0,255,213,.35);color:#fff;}
+  .ctl{display:flex;align-items:center;gap:8px;font-size:12px;
+    color:#aab;background:rgba(255,255,255,.04);
+    padding:8px 12px;border-radius:11px;border:1px solid rgba(255,255,255,.1);}
+  .ctl label{white-space:nowrap;letter-spacing:.04em;}
+  input[type=range]{accent-color:var(--neon);width:104px;}
+  .toggle{cursor:pointer;}
+  .toggle.on{color:var(--neon);border-color:var(--neon);
+    box-shadow:0 0 14px rgba(0,255,213,.3);}
+  #lookBtn{cursor:pointer;color:var(--neon2);border-color:var(--neon2);
+    box-shadow:0 0 14px rgba(255,46,209,.3);}
+  .meter{width:80px;height:8px;border-radius:4px;overflow:hidden;
+    background:rgba(255,255,255,.1);}
+  .meter > div{height:100%;width:0%;transition:width .05s;}
+  #motFill{background:linear-gradient(90deg,var(--neon),#7dff9a);}
+  #audFill{background:linear-gradient(90deg,var(--neon2),#ffae5b);}
+
+  /* ---- ヒント ---- */
+  #hint{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:20;
+    font-size:12px;color:#8a8ba0;letter-spacing:.05em;
+    background:rgba(5,6,10,.5);padding:6px 14px;border-radius:999px;
+    border:1px solid rgba(255,255,255,.08);}
+  #fxName{position:fixed;top:46px;left:50%;transform:translateX(-50%);z-index:20;
+    font-size:13px;font-weight:700;letter-spacing:.12em;color:var(--neon);
+    opacity:0;transition:opacity .3s;text-shadow:0 0 12px rgba(0,255,213,.5);}
+  #fxName.show{opacity:1;}
+  .hide{display:none !important;}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="gl"></canvas></div>
+
+<div id="hint">1-8:エフェクト ／ Space:オート ／ L:配色 ／ R:反応 ／ M:鏡 ／ H:パネル ／ F:全画面 ／ ↑↓:強度</div>
+<div id="fxName"></div>
+
+<div id="ui" class="hidden">
+  <div class="row" id="fxRow"></div>
+  <div class="row">
+    <div class="ctl toggle on" id="lookBtn">LOOK:CYBER</div>
+    <div class="ctl"><label>VJ感</label><input id="abstract" type="range" min="0" max="1" step="0.01" value="0.6"></div>
+    <div class="ctl"><label>グロー</label><input id="glow" type="range" min="0" max="1" step="0.01" value="0.55"></div>
+    <div class="ctl"><label>強度</label><input id="intensity" type="range" min="0" max="1" step="0.01" value="0.6"></div>
+    <div class="ctl"><label>残像</label><input id="trail" type="range" min="0" max="0.98" step="0.01" value="0.5"></div>
+    <div class="ctl"><label>動き感度</label><input id="msens" type="range" min="0.6" max="3" step="0.05" value="1.5"></div>
+    <div class="ctl"><label>音感度</label><input id="audio" type="range" min="0" max="1" step="0.01" value="0.8"></div>
+  </div>
+  <div class="row">
+    <div class="ctl"><label>動き</label><div class="meter"><div id="motFill"></div></div></div>
+    <div class="ctl"><label>音</label><div class="meter"><div id="audFill"></div></div></div>
+    <div class="ctl toggle on" id="srcBtn">REACT:動き</div>
+    <div class="ctl toggle on" id="autoBtn">AUTO</div>
+    <div class="ctl toggle" id="mirrorBtn">MIRROR</div>
+    <div class="ctl toggle" id="fsBtn">FULLSCREEN</div>
+  </div>
+</div>
+
+<div id="intro">
+  <h1>INTVJ</h1>
+  <p>カメラに映ったあなたの<b>動き</b>からエフェクトが生まれるインタラクティブVJ。<br>
+     体や手を動かすほど映像が弾け、動いた場所が光ります。<br>
+     カメラ（と任意でマイク）の使用を許可してください。</p>
+  <button id="startBtn">▶ スタート</button>
+  <div id="introErr"></div>
+</div>
+
+<script>
+const FX = [
+  {key:"1", name:"PASS",     label:"そのまま"},
+  {key:"2", name:"RGB SHIFT",label:"RGBずらし"},
+  {key:"3", name:"TRAILS",   label:"残像"},
+  {key:"4", name:"KALEIDO",  label:"万華鏡"},
+  {key:"5", name:"HUE FLOW", label:"色相回転"},
+  {key:"6", name:"RIPPLE",   label:"波打ち"},
+  {key:"7", name:"GLITCH",   label:"グリッチ"},
+  {key:"8", name:"NEON EDGE",label:"エッジ発光"},
+];
+const PAL_LABEL = ["OFF","CYBER","ACID","SUNSET","ICE","MONO","RAINBOW"];
+
+// ---------- シェーダー ----------
+const VERT = `
+attribute vec2 p;
+varying vec2 uv;
+void main(){ uv = p*0.5+0.5; gl_Position = vec4(p,0.0,1.0); }
+`;
+
+// 単純コピー
+const COPY = `
+precision highp float;
+varying vec2 uv;
+uniform sampler2D tex;
+void main(){ gl_FragColor = texture2D(tex, uv); }
+`;
+
+// 動き検出パス
+const MOTION = `
+precision highp float;
+varying vec2 uv;
+uniform sampler2D u_cur;
+uniform sampler2D u_prevcam;
+uniform sampler2D u_motprev;
+uniform float u_decay;
+uniform float u_sens;
+uniform float u_mirror;
+float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
+void main(){
+  vec2 c = uv; c.x = mix(c.x, 1.0-c.x, u_mirror);
+  float a = luma(texture2D(u_cur, c).rgb);
+  float b = luma(texture2D(u_prevcam, c).rgb);
+  float d = abs(a-b);
+  d = smoothstep(0.05, 0.30, d*u_sens);
+  float prev = texture2D(u_motprev, uv).r;
+  float m = max(d, prev*u_decay);
+  gl_FragColor = vec4(m, d, 0.0, 1.0);
+}
+`;
+
+// メインのエフェクトパス
+const FRAG = `
+precision highp float;
+varying vec2 uv;
+uniform sampler2D u_cam;
+uniform sampler2D u_prev;
+uniform sampler2D u_motionMap;
+uniform vec2  u_res;
+uniform float u_time;
+uniform float u_level;
+uniform float u_beat;
+uniform float u_motion;
+uniform vec2  u_motionPos;
+uniform int   u_mode;
+uniform float u_intensity;
+uniform float u_trail;
+uniform float u_mirror;
+
+#define PI 3.14159265
+
+vec3 hue(vec3 c, float a){
+  const vec3 k = vec3(0.57735);
+  float ca = cos(a), sa = sin(a);
+  return c*ca + cross(k,c)*sa + k*dot(k,c)*(1.0-ca);
+}
+float rand(vec2 n){ return fract(sin(dot(n, vec2(12.9898,78.233)))*43758.5453); }
+
+vec3 sampleCam(vec2 c){
+  c.x = mix(c.x, 1.0-c.x, u_mirror);
+  if(c.x<0.0||c.x>1.0||c.y<0.0||c.y>1.0) return vec3(0.0);
+  return texture2D(u_cam, c).rgb;
+}
+
+void main(){
+  vec2 res = u_res;
+  float asp = res.x/res.y;
+  vec2 uvc = uv - 0.5;
+  float t = u_time;
+  float lv = u_level;
+
+  float mo = texture2D(u_motionMap, uv).r;
+  float amp = u_intensity*(0.4 + 1.2*lv) + 0.4*u_beat*u_intensity
+            + mo*(0.7 + 0.9*u_intensity);
+  vec2 mc = mix(vec2(0.5), u_motionPos, 0.6*clamp(u_motion*1.4,0.0,1.0));
+
+  vec3 col;
+
+  if(u_mode==0){               // PASS
+    col = sampleCam(uv);
+
+  } else if(u_mode==1){        // RGB SHIFT
+    float o = (0.012*amp + 0.02*u_beat) * (0.5 + 1.5*mo);
+    vec2 d = vec2(o, 0.0);
+    vec2 dy = vec2(0.0, o*0.6*sin(t*2.0));
+    col.r = sampleCam(uv + d + dy).r;
+    col.g = sampleCam(uv).g;
+    col.b = sampleCam(uv - d - dy).b;
+    col += 0.15*amp*sin(t*3.0+uv.y*40.0);
+
+  } else if(u_mode==2){        // TRAILS
+    col = sampleCam(uv);
+
+  } else if(u_mode==3){        // KALEIDO
+    vec2 p = uv - mc; p.x*=asp;
+    float ang = atan(p.y,p.x) + t*0.2;
+    float rad = length(p);
+    float seg = 6.0 + floor(4.0*lv);
+    ang = mod(ang, 2.0*PI/seg);
+    ang = abs(ang - PI/seg);
+    vec2 q = vec2(cos(ang),sin(ang))*rad*(1.0+0.3*sin(t+lv*4.0));
+    q.x/=asp;
+    col = sampleCam(q+mc);
+    col = hue(col, t*0.3);
+
+  } else if(u_mode==4){        // HUE FLOW
+    vec2 w = uv + 0.01*amp*vec2(sin(uv.y*20.0+t*2.0), cos(uv.x*20.0+t*2.0));
+    col = sampleCam(w);
+    col = hue(col, t*0.6 + lv*4.0 + uv.x*1.5);
+    float lvl = 3.0 + 8.0*(1.0-u_intensity);
+    col = floor(col*lvl)/lvl;
+    col *= 0.85 + 0.15*sin(uv.y*res.y*0.7);
+
+  } else if(u_mode==5){        // RIPPLE
+    float r = length((uv-mc)*vec2(asp,1.0));
+    float wv = sin(r*30.0 - t*4.0 - u_beat*6.0)*0.02*amp;
+    vec2 dir = normalize((uv-mc)+1e-5);
+    col = sampleCam(uv + dir*wv);
+    col += 0.1*amp*vec3(0.2,0.5,1.0)*sin(r*40.0 - t*4.0);
+
+  } else if(u_mode==6){        // GLITCH
+    float blk = floor(uv.y*(14.0+10.0*lv));
+    float n = rand(vec2(blk, floor(t*8.0)));
+    float sh = (n-0.5)*0.25*amp*step(0.6,n);
+    vec2 g = uv + vec2(sh,0.0);
+    col.r = sampleCam(g+vec2(0.008*amp,0.0)).r;
+    col.g = sampleCam(g).g;
+    col.b = sampleCam(g-vec2(0.008*amp,0.0)).b;
+    if(rand(vec2(floor(t*20.0),blk))>0.96) col = 1.0-col;
+
+  } else {                     // NEON EDGE
+    vec2 px = 1.0/res;
+    vec3 c0 = sampleCam(uv);
+    float gx=0.0, gy=0.0;
+    gx += length(sampleCam(uv+vec2(px.x,0.0))) - length(sampleCam(uv-vec2(px.x,0.0)));
+    gy += length(sampleCam(uv+vec2(0.0,px.y))) - length(sampleCam(uv-vec2(0.0,px.y)));
+    float e = clamp(length(vec2(gx,gy))*(3.0+6.0*amp), 0.0, 1.0);
+    vec3 neon = hue(vec3(0.0,1.0,0.85), t*0.8 + lv*3.0);
+    col = neon*e + c0*0.12;
+  }
+
+  // 動いた場所をネオンで描く
+  vec3 mcol = hue(vec3(0.0,1.0,0.6), t*0.7 + uv.x*2.5 + lv*3.0);
+  col += mcol * mo * (0.6 + 1.0*u_intensity);
+
+  // 前フレームを歪めて重ねる(残像)
+  float trail = clamp(u_trail + mo*0.45, 0.0, 0.98);
+  if(u_mode==2) trail = max(trail, 0.82);
+  if(trail > 0.001){
+    float zoom = 1.0 - (0.012 + 0.02*lv);
+    float rot  = (0.01 + 0.03*lv) * (u_mode==2?1.0:0.5);
+    float cs=cos(rot), sn=sin(rot);
+    vec2 q = uvc;
+    q = mat2(cs,-sn,sn,cs)*q*zoom;
+    vec3 pcol = texture2D(u_prev, q+0.5).rgb;
+    pcol = hue(pcol, 0.02 + 0.04*lv);
+    pcol *= 0.93;
+    col = max(col, pcol*trail);
+  }
+
+  gl_FragColor = vec4(clamp(col,0.0,1.0),1.0);
+}
+`;
+
+// VJルック: ルマキー + ポスタライズ + グラデーションマップ配色
+const LOOK = `
+precision highp float;
+varying vec2 uv;
+uniform sampler2D u_tex;
+uniform float u_key;       // 黒落とし
+uniform float u_levels;    // ポスタライズ階調
+uniform int   u_pal;       // 配色ID (0=OFF)
+uniform float u_colorMix;  // 配色の適用量
+uniform float u_time;
+uniform float u_level;
+float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
+
+vec3 pal(float t, int id){
+  t = clamp(t,0.0,1.0);
+  if(id==6){ // RAINBOW (iq cosine palette)
+    return 0.5 + 0.5*cos(6.2831*(t + vec3(0.0,0.33,0.67)));
+  }
+  vec3 a,b,c,d;
+  if(id==1){ a=vec3(0.0); b=vec3(0.55,0.0,0.45); c=vec3(0.0,0.9,1.0); d=vec3(1.0); }        // CYBER
+  else if(id==2){ a=vec3(0.0,0.02,0.0); b=vec3(0.0,0.7,0.2); c=vec3(0.85,1.0,0.0); d=vec3(1.0); } // ACID
+  else if(id==3){ a=vec3(0.02,0.0,0.08); b=vec3(0.5,0.0,0.5); c=vec3(1.0,0.45,0.1); d=vec3(1.0,0.95,0.7); } // SUNSET
+  else if(id==4){ a=vec3(0.0,0.0,0.06); b=vec3(0.0,0.25,0.6); c=vec3(0.2,0.9,1.0); d=vec3(1.0); } // ICE
+  else { a=vec3(0.0); b=vec3(0.0,0.32,0.4); c=vec3(0.0,0.95,0.85); d=vec3(0.9,1.0,1.0); }   // MONO(teal)
+  float s = t*3.0;
+  if(s<1.0) return mix(a,b,s);
+  if(s<2.0) return mix(b,c,s-1.0);
+  return mix(c,d,s-2.0);
+}
+
+void main(){
+  vec3 src = texture2D(u_tex, uv).rgb;
+  float l = luma(src);
+
+  // 黒落としマスク(暗部を真っ黒へ → 黒地に光が浮かぶ)
+  float key = smoothstep(u_key, u_key+0.25, l);
+
+  // ナチュラル経路: 黒落とし + ポスタライズ
+  vec3 natural = floor(src*key*u_levels)/u_levels;
+
+  // 配色経路: 輝度をパレットへ写像(エネルギーで少し持ち上げ)
+  float tt = clamp(l*(1.0+0.35*u_level), 0.0, 1.0);
+  vec3 p = pal(tt, u_pal) * key;
+
+  vec3 outc = mix(natural, p, u_colorMix);
+  gl_FragColor = vec4(outc, 1.0);
+}
+`;
+
+// 仕上げ: ブルーム発光 + ビネット + グレイン
+const FINAL = `
+precision highp float;
+varying vec2 uv;
+uniform sampler2D u_tex;
+uniform vec2  u_res;
+uniform float u_glow;
+uniform float u_time;
+float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
+float rand(vec2 n){ return fract(sin(dot(n, vec2(12.9898,78.233)))*43758.5453); }
+void main(){
+  vec3 base = texture2D(u_tex, uv).rgb;
+  vec2 px = 1.0/u_res;
+  vec3 bloom = vec3(0.0); float total=0.0;
+  for(int i=0;i<12;i++){
+    float a = float(i)/12.0*6.2831;
+    vec2 dir = vec2(cos(a),sin(a));
+    for(int r=1;r<=2;r++){
+      vec2 off = dir*px*float(r)*5.0;
+      vec3 s = texture2D(u_tex, uv+off).rgb;
+      bloom += s*max(0.0, luma(s)-0.35);
+      total += 1.0;
+    }
+  }
+  bloom /= total;
+  vec3 col = base + bloom*u_glow*5.0;
+  float v = smoothstep(1.15,0.35,length(uv-0.5));
+  col *= 0.82 + 0.18*v;                       // ビネット
+  col += (rand(uv*u_res + fract(u_time))-0.5)*0.035; // グレイン
+  gl_FragColor = vec4(clamp(col,0.0,1.0),1.0);
+}
+`;
+
+// ---------- WebGL セットアップ ----------
+const canvas = document.getElementById("gl");
+const gl = canvas.getContext("webgl", {antialias:false, preserveDrawingBuffer:false});
+if(!gl){ document.getElementById("introErr").textContent="WebGLが使えない環境です。"; }
+
+function compile(type, src){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+    throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs){
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS))
+    throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+let mainProg, copyProg, motProg, lookProg, finalProg, quad;
+let progOK = true;
+try{
+  mainProg  = program(VERT, FRAG);
+  copyProg  = program(VERT, COPY);
+  motProg   = program(VERT, MOTION);
+  lookProg  = program(VERT, LOOK);
+  finalProg = program(VERT, FINAL);
+}catch(e){ progOK=false; document.getElementById("introErr").textContent="シェーダーエラー: "+e.message; }
+
+if(progOK){
+  quad = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+}
+
+// uniform location キャッシュ(プログラムごと)
+const ulMaps = new WeakMap();
+function U(prog, name){
+  let m = ulMaps.get(prog);
+  if(!m){ m = new Map(); ulMaps.set(prog, m); }
+  let l = m.get(name);
+  if(l===undefined){ l = gl.getUniformLocation(prog, name); m.set(name, l); }
+  return l;
+}
+function bindQuad(prog){
+  const loc = gl.getAttribLocation(prog, "p");
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+}
+
+function makeTex(){
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  return t;
+}
+function makeFBO(w,h){
+  const tex = makeTex();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return {fbo, tex};
+}
+
+let camTex;
+let fboA, texA, fboB, texB, fbW=0, fbH=0;     // フィードバック(ping-pong)
+let lookFbo, lookTex;                          // VJルック結果
+let motFboA, motTexA, motFboB, motTexB;        // モーションマップ(ping-pong)
+let prevCamFbo, prevCamTex;                    // 1フレーム前のカメラ
+let motW=0, motH=0;
+
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio||1, 2);
+  const w = Math.floor(window.innerWidth*dpr);
+  const h = Math.floor(window.innerHeight*dpr);
+  if(w===fbW && h===fbH) return;
+  fbW=w; fbH=h;
+  canvas.width=w; canvas.height=h;
+  let a = makeFBO(w,h); fboA=a.fbo; texA=a.tex;
+  let b = makeFBO(w,h); fboB=b.fbo; texB=b.tex;
+  let lk = makeFBO(w,h); lookFbo=lk.fbo; lookTex=lk.tex;
+
+  motW = Math.min(w, 480);
+  motH = Math.max(2, Math.round(motW * h / w));
+  let m1 = makeFBO(motW,motH); motFboA=m1.fbo; motTexA=m1.tex;
+  let m2 = makeFBO(motW,motH); motFboB=m2.fbo; motTexB=m2.tex;
+  let pc = makeFBO(motW,motH); prevCamFbo=pc.fbo; prevCamTex=pc.tex;
+}
+window.addEventListener("resize", resize);
+
+// ---------- 状態 ----------
+let video, audioCtx, analyser, freqData;
+let mode = 1;
+let params = {intensity:0.6, trail:0.5, audio:0.8, msens:1.5, abstract:0.6, glow:0.55};
+let auto = true, mirror = true;
+let reactSrc = 0;
+let paletteId = 1;            // 1=CYBER
+const SRC_LABEL = ["動き","音","両方"];
+
+let audioLevel=0, audioSmooth=0, audioBeat=0, prevBass=0;
+let motionRaw=0, motionSmooth=0, motionBeat=0, prevMotionRaw=0;
+let motionPos=[0.5,0.5];
+let startTime = 0, running = false;
+
+// ---------- 動き検出(CPU) ----------
+let mCanvas, mCtx, mPrev=null;
+function setupMotionCanvas(){
+  mCanvas = document.createElement("canvas");
+  const w = 120;
+  const ar = (video && video.videoWidth) ? video.videoHeight/video.videoWidth : 0.5625;
+  mCanvas.width = w;
+  mCanvas.height = Math.max(2, Math.round(w*ar));
+  mCtx = mCanvas.getContext("2d", {willReadFrequently:true});
+  mPrev = null;
+}
+function cpuMotion(){
+  if(!mCtx || !video || video.readyState<2) return;
+  const w=mCanvas.width, h=mCanvas.height;
+  try{ mCtx.drawImage(video,0,0,w,h); }catch(e){ return; }
+  const cur = mCtx.getImageData(0,0,w,h).data;
+  if(!mPrev){ mPrev = cur.slice(); return; }
+  const sens = params.msens;
+  const thr = 26/sens;
+  let total=0, sx=0, sy=0, cnt=0, p=0;
+  for(let i=0;i<cur.length;i+=4,p++){
+    const dl = Math.abs((cur[i]+cur[i+1]+cur[i+2]) - (mPrev[i]+mPrev[i+1]+mPrev[i+2]))/3;
+    if(dl>thr){ total+=dl; const x=p%w, y=(p/w)|0; sx+=x; sy+=y; cnt++; }
+  }
+  mPrev.set(cur);
+  motionRaw = Math.min(1, (total/(w*h*255))*9*sens);
+  if(cnt > w*h*0.004){
+    let cx = sx/cnt/w, cy = sy/cnt/h;
+    if(mirror) cx = 1-cx;
+    const py = 1-cy;
+    motionPos[0] += (cx-motionPos[0])*0.25;
+    motionPos[1] += (py-motionPos[1])*0.25;
+  }
+}
+
+// ---------- カメラ/マイク ----------
+async function start(){
+  const errEl = document.getElementById("introErr");
+  let stream;
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:"user", width:{ideal:1280}, height:{ideal:720}}, audio:true });
+  }catch(e){
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({
+        video:{facingMode:"user", width:{ideal:1280}, height:{ideal:720}}, audio:false });
+    }catch(e2){
+      errEl.textContent = "カメラを取得できませんでした: " + e2.message; return;
+    }
+  }
+  try{
+    video = document.createElement("video");
+    video.autoplay = true; video.muted = true; video.playsInline = true;
+    video.srcObject = stream;
+    await video.play();
+    camTex = makeTex();
+    setupMotionCanvas();
+
+    if(stream.getAudioTracks().length){
+      try{
+        audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+        const src = audioCtx.createMediaStreamSource(stream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 512; analyser.smoothingTimeConstant = 0.7;
+        src.connect(analyser);
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+      }catch(e){}
+    }
+
+    resize();
+    document.getElementById("intro").classList.add("hide");
+    document.getElementById("ui").classList.remove("hidden");
+    running = true;
+    startTime = performance.now();
+    requestAnimationFrame(loop);
+  }catch(e){
+    errEl.textContent = "初期化に失敗しました: " + e.message;
+  }
+}
+
+// ---------- オーディオ解析 ----------
+function readAudio(){
+  if(!analyser){ audioLevel=0; audioBeat=0; return; }
+  analyser.getByteFrequencyData(freqData);
+  let sum=0, bass=0, nb=0;
+  for(let i=0;i<freqData.length;i++){
+    sum += freqData[i];
+    if(i < freqData.length*0.15){ bass += freqData[i]; nb++; }
+  }
+  const avg = sum/freqData.length/255;
+  const bassAvg = (bass/Math.max(nb,1))/255;
+  audioLevel = avg;
+  audioSmooth += (avg - audioSmooth)*0.2;
+  const d = bassAvg - prevBass;
+  if(d > 0.06 && bassAvg > 0.35) audioBeat = 1.0;
+  prevBass = bassAvg;
+  audioBeat *= 0.85;
+}
+
+// ---------- オート切替 ----------
+let lastSwitch = 0;
+function maybeAuto(now, beat){
+  if(!auto) return;
+  const elapsed = now - lastSwitch;
+  if((beat>0.7 && elapsed>2500) || elapsed>7000){
+    let n; do{ n = 1 + Math.floor(Math.random()*7); }while(n===mode);
+    setMode(n, true);
+    lastSwitch = now;
+  }
+}
+
+// ---------- 描画ループ ----------
+function loop(){
+  if(!running) return;
+  requestAnimationFrame(loop);
+  resize();
+  readAudio();
+  cpuMotion();
+
+  motionSmooth += (motionRaw - motionSmooth)*0.25;
+  const md = motionRaw - prevMotionRaw;
+  if(md > 0.08 && motionRaw > 0.18) motionBeat = 1.0;
+  prevMotionRaw = motionRaw;
+  motionBeat *= 0.85;
+
+  const aL = audioSmooth*params.audio, aB = audioBeat*params.audio;
+  let lv, bt;
+  if(reactSrc===0){ lv=motionSmooth; bt=motionBeat; }
+  else if(reactSrc===1){ lv=aL; bt=aB; }
+  else { lv=Math.max(motionSmooth,aL); bt=Math.max(motionBeat,aB); }
+
+  const now = performance.now();
+  maybeAuto(now, bt);
+  const tsec = (now-startTime)/1000;
+
+  // カメラ転送
+  if(video && video.readyState>=2){
+    gl.bindTexture(gl.TEXTURE_2D, camTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    try{ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,video);}catch(e){}
+  }
+
+  // --- 動き検出 ---
+  gl.bindFramebuffer(gl.FRAMEBUFFER, motFboA);
+  gl.viewport(0,0,motW,motH);
+  gl.useProgram(motProg); bindQuad(motProg);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex);
+  gl.uniform1i(U(motProg,"u_cur"),0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, prevCamTex);
+  gl.uniform1i(U(motProg,"u_prevcam"),1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, motTexB);
+  gl.uniform1i(U(motProg,"u_motprev"),2);
+  gl.uniform1f(U(motProg,"u_decay"), 0.92);
+  gl.uniform1f(U(motProg,"u_sens"), params.msens);
+  gl.uniform1f(U(motProg,"u_mirror"), mirror?1.0:0.0);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+
+  // --- prevCam 更新 ---
+  gl.bindFramebuffer(gl.FRAMEBUFFER, prevCamFbo);
+  gl.viewport(0,0,motW,motH);
+  gl.useProgram(copyProg); bindQuad(copyProg);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex);
+  gl.uniform1i(U(copyProg,"tex"),0);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+
+  // --- メインエフェクト → fboA ---
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
+  gl.viewport(0,0,fbW,fbH);
+  gl.useProgram(mainProg); bindQuad(mainProg);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex);
+  gl.uniform1i(U(mainProg,"u_cam"),0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texB);
+  gl.uniform1i(U(mainProg,"u_prev"),1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, motTexA);
+  gl.uniform1i(U(mainProg,"u_motionMap"),2);
+  gl.uniform2f(U(mainProg,"u_res"), fbW, fbH);
+  gl.uniform1f(U(mainProg,"u_time"), tsec);
+  gl.uniform1f(U(mainProg,"u_level"), lv);
+  gl.uniform1f(U(mainProg,"u_beat"), bt);
+  gl.uniform1f(U(mainProg,"u_motion"), motionSmooth);
+  gl.uniform2f(U(mainProg,"u_motionPos"), motionPos[0], motionPos[1]);
+  gl.uniform1i(U(mainProg,"u_mode"), mode-1);
+  gl.uniform1f(U(mainProg,"u_intensity"), params.intensity);
+  gl.uniform1f(U(mainProg,"u_trail"), params.trail);
+  gl.uniform1f(U(mainProg,"u_mirror"), mirror?1.0:0.0);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+
+  // --- VJルック → lookFbo ---
+  const a = params.abstract;
+  const key = a*0.45;
+  const levels = 5.0 + (1.0-a)*59.0;
+  const colorMix = paletteId===0 ? 0.0 : (0.35 + 0.65*a);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, lookFbo);
+  gl.viewport(0,0,fbW,fbH);
+  gl.useProgram(lookProg); bindQuad(lookProg);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texA);
+  gl.uniform1i(U(lookProg,"u_tex"),0);
+  gl.uniform1f(U(lookProg,"u_key"), key);
+  gl.uniform1f(U(lookProg,"u_levels"), levels);
+  gl.uniform1i(U(lookProg,"u_pal"), paletteId);
+  gl.uniform1f(U(lookProg,"u_colorMix"), colorMix);
+  gl.uniform1f(U(lookProg,"u_time"), tsec);
+  gl.uniform1f(U(lookProg,"u_level"), lv);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+
+  // --- 仕上げ(ブルーム等) → 画面 ---
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0,0,fbW,fbH);
+  gl.useProgram(finalProg); bindQuad(finalProg);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, lookTex);
+  gl.uniform1i(U(finalProg,"u_tex"),0);
+  gl.uniform2f(U(finalProg,"u_res"), fbW, fbH);
+  gl.uniform1f(U(finalProg,"u_glow"), params.glow*(0.4+a));
+  gl.uniform1f(U(finalProg,"u_time"), tsec);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+
+  // swap
+  [fboA,texA,fboB,texB] = [fboB,texB,fboA,texA];
+  [motFboA,motTexA,motFboB,motTexB] = [motFboB,motTexB,motFboA,motTexA];
+
+  motFill.style.width = Math.min(100, motionSmooth*180) + "%";
+  audFill.style.width = Math.min(100, aL*180) + "%";
+}
+
+// ---------- UI ----------
+const fxRow = document.getElementById("fxRow");
+const fxName = document.getElementById("fxName");
+const motFill = document.getElementById("motFill");
+const audFill = document.getElementById("audFill");
+let fxNameTimer;
+
+FX.forEach((f,i)=>{
+  const b = document.createElement("div");
+  b.className="fx"+(i===mode-1?" active":"");
+  b.innerHTML = `<b>${f.key}</b>${f.label}`;
+  b.onclick = ()=> setMode(i+1, false);
+  fxRow.appendChild(b);
+});
+
+function setMode(m, fromAuto){
+  mode = m;
+  [...fxRow.children].forEach((c,i)=> c.classList.toggle("active", i===m-1));
+  fxName.textContent = FX[m-1].name + " / " + FX[m-1].label;
+  fxName.classList.add("show");
+  clearTimeout(fxNameTimer);
+  fxNameTimer = setTimeout(()=>fxName.classList.remove("show"), 1400);
+  if(!fromAuto) lastSwitch = performance.now();
+}
+
+document.getElementById("intensity").oninput = e=> params.intensity = +e.target.value;
+document.getElementById("trail").oninput     = e=> params.trail = +e.target.value;
+document.getElementById("audio").oninput     = e=> params.audio = +e.target.value;
+document.getElementById("msens").oninput     = e=> params.msens = +e.target.value;
+document.getElementById("abstract").oninput  = e=> params.abstract = +e.target.value;
+document.getElementById("glow").oninput      = e=> params.glow = +e.target.value;
+
+const lookBtn=document.getElementById("lookBtn");
+const srcBtn=document.getElementById("srcBtn");
+const autoBtn=document.getElementById("autoBtn");
+const mirrorBtn=document.getElementById("mirrorBtn");
+const fsBtn=document.getElementById("fsBtn");
+
+function cycleLook(){
+  paletteId = (paletteId+1)%PAL_LABEL.length;
+  lookBtn.textContent = "LOOK:" + PAL_LABEL[paletteId];
+}
+function cycleSrc(){
+  reactSrc = (reactSrc+1)%3;
+  srcBtn.textContent = "REACT:" + SRC_LABEL[reactSrc];
+}
+lookBtn.onclick=cycleLook;
+srcBtn.onclick=cycleSrc;
+autoBtn.onclick=()=>{auto=!auto; autoBtn.classList.toggle("on",auto);};
+mirrorBtn.classList.toggle("on",mirror);
+mirrorBtn.onclick=()=>{mirror=!mirror; mirrorBtn.classList.toggle("on",mirror);};
+fsBtn.onclick=toggleFS;
+
+function toggleFS(){
+  if(!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+  else document.exitFullscreen?.();
+}
+
+document.getElementById("startBtn").onclick = start;
+
+// ---------- キーボード ----------
+window.addEventListener("keydown", e=>{
+  if(e.key>="1" && e.key<="8"){ setMode(+e.key, false); return; }
+  switch(e.key.toLowerCase()){
+    case " ": case "spacebar":
+      auto=!auto; autoBtn.classList.toggle("on",auto); e.preventDefault(); break;
+    case "l": cycleLook(); break;
+    case "r": cycleSrc(); break;
+    case "m":
+      mirror=!mirror; mirrorBtn.classList.toggle("on",mirror); break;
+    case "h":
+      document.getElementById("ui").classList.toggle("hidden");
+      document.getElementById("hint").classList.toggle("hide"); break;
+    case "f": toggleFS(); break;
+    case "arrowup":
+      params.intensity=Math.min(1,params.intensity+0.05);
+      document.getElementById("intensity").value=params.intensity; e.preventDefault(); break;
+    case "arrowdown":
+      params.intensity=Math.max(0,params.intensity-0.05);
+      document.getElementById("intensity").value=params.intensity; e.preventDefault(); break;
+  }
+});
+</script>
+</body>
+</html>
